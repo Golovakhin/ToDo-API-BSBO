@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, String, Text, case, false, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, case, false, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import ColumnElement
 
 from database import Base
@@ -37,6 +37,10 @@ class Task(Base):
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     deadline_at: Mapped[date | None] = mapped_column(Date)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_tasks_user_id", ondelete="CASCADE"), index=True
+    )
+    owner: Mapped["User | None"] = relationship(back_populates="tasks")
 
     def days_until(self, today: date) -> int | None:
         return (self.deadline_at - today).days if self.deadline_at else None

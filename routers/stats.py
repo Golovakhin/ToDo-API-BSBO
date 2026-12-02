@@ -1,23 +1,19 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import Date, cast, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from database import get_async_session
+from dependencies import CurrentUser, DatabaseSession, task_scope
 from models import Task
 from models.task import MOSCOW, QUADRANTS, current_date
 from schemas import DeadlineResponse, TimingStatsResponse
 
 router = APIRouter(prefix="/stats", tags=["Статистика"])
-DatabaseSession = Annotated[AsyncSession, Depends(get_async_session)]
 
 
 @router.get("")
-async def get_tasks_stats(db: DatabaseSession) -> dict:
+async def get_tasks_stats(db: DatabaseSession, user: CurrentUser) -> dict:
     quadrant = Task.effective_quadrant(current_date())
     completed = Task.completed.is_(True)
-    query = select(quadrant, completed, func.count()).group_by(quadrant, completed)
+    query = select(quadrant, completed, func.count()).where(task_scope(user)).group_by(quadrant, completed)
     by_quadrant = dict.fromkeys(QUADRANTS, 0)
     by_status = {"completed": 0, "pending": 0}
     for group, is_completed, count in await db.execute(query):
@@ -31,10 +27,10 @@ async def get_tasks_stats(db: DatabaseSession) -> dict:
 
 
 @router.get("/deadlines", response_model=list[DeadlineResponse])
-async def get_pending_deadlines(db: DatabaseSession) -> list[DeadlineResponse]:
+async def get_pending_deadlines(db: DatabaseSession, user: CurrentUser) -> list[DeadlineResponse]:
     today = current_date()
     query = select(Task).where(
-        Task.completed.is_not(True), Task.deadline_at.is_not(None)
+        task_scope(user), Task.completed.is_not(True), Task.deadline_at.is_not(None)
     ).order_by(Task.deadline_at, Task.id)
     return [
         DeadlineResponse(
@@ -49,7 +45,7 @@ async def get_pending_deadlines(db: DatabaseSession) -> list[DeadlineResponse]:
 
 
 @router.get("/timing", response_model=TimingStatsResponse)
-async def get_timing_stats(db: DatabaseSession) -> dict:
+async def get_timing_stats(db: DatabaseSession, user: CurrentUser) -> dict:
     completed = Task.completed.is_(True)
     completed_date = cast(Task.completed_at + MOSCOW.utcoffset(None), Date)
     today = current_date()
@@ -58,5 +54,5 @@ async def get_timing_stats(db: DatabaseSession) -> dict:
         func.count().filter(completed, completed_date > Task.deadline_at).label("completed_late"),
         func.count().filter(~completed, Task.deadline_at >= today).label("on_plan_pending"),
         func.count().filter(~completed, Task.deadline_at < today).label("overdue_pending"),
-    ).select_from(Task)
+    ).select_from(Task).where(task_scope(user))
     return dict((await db.execute(query)).mappings().one())

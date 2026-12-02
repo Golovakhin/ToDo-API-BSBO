@@ -10,12 +10,28 @@
 - Для пустой БД сначала выполните `sql/part4.sql`, затем `sql/part5.sql`.
 - После этого выполните `sql/part5-scheduler.sql` от имени владельца. Он
   добавляет `is_urgent` и заполняет поле по сохранённому квадранту.
+- Выполните `sql/part6.sql`, чтобы создать таблицу пользователей и внешний ключ
+  `tasks.user_id`. Ранее созданные задачи сохраняются и до назначения владельца
+  доступны только администратору.
 - Для приложения используйте отдельную роль с `CONNECT`, `USAGE` на схему `public`
   и последовательность `public.tasks_id_seq`, правами `SELECT`, `INSERT`,
   `UPDATE`, `DELETE` на `public.tasks` и политикой RLS для этой роли.
 - Скопируйте `.env.example` в `.env` и задайте `DATABASE_URL` для Supabase Session
   pooler. В имени пользователя используется формат `APP_ROLE.PROJECT_REF`.
   Специальные символы в пароле должны быть закодированы для URL.
+- Добавьте в `.env` значение `SECRET_KEY`, сгенерированное командой
+  `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+Для роли из `DATABASE_URL` настройте доступ к `users` от имени владельца
+базы. В примере замените `app_role` на имя серверной роли:
+
+```sql
+GRANT SELECT, INSERT (email, nickname, hashed_password), UPDATE (hashed_password)
+ON public.users TO app_role;
+GRANT USAGE ON SEQUENCE public.users_id_seq TO app_role;
+CREATE POLICY users_backend ON public.users FOR ALL TO app_role
+    USING (true) WITH CHECK (true);
+```
 
 ## Запуск в PowerShell
 
@@ -34,6 +50,11 @@ python -m venv .venv
 | --- | --- |
 | `GET /` | Версия, сведения об API и ссылки на документацию |
 | `GET /health` | Запрос `SELECT 1` в БД, ответ `503` при недоступности |
+| `POST /api/v2/auth/register` | Регистрация пользователя с ролью `user` |
+| `POST /api/v2/auth/login` | Вход по email и паролю, выдача JWT на 24 часа |
+| `GET /api/v2/auth/me` | Профиль авторизованного пользователя |
+| `PATCH /api/v2/auth/change-password` | Смена пароля с проверкой текущего, ответ `204` |
+| `GET /api/v2/admin/users` | Список пользователей с количеством задач, только для администратора |
 | `GET /api/v2/tasks` | Список задач |
 | `POST /api/v2/tasks` | Создание задачи, ответ `201` |
 | `GET /api/v2/tasks/quadrant/{quadrant}` | Фильтр по квадранту Q1–Q4 |
@@ -47,6 +68,36 @@ python -m venv .venv
 | `GET /api/v2/stats` | Количество задач по квадрантам и статусам |
 | `GET /api/v2/stats/deadlines` | Незавершённые задачи с дедлайном в порядке дат |
 | `GET /api/v2/stats/timing` | Выполненные в срок или позже, незавершённые в плане или просроченные |
+
+## Учетные записи и роли
+
+После регистрации нажмите **Authorize** в Swagger UI и введите email в
+поле `username`. FastAPI ожидает при входе форму, а при регистрации
+принимает JSON с полями `nickname`, `email` и `password`. Для защищённых
+запросов передавайте `Authorization: Bearer <access_token>`.
+
+Обычный пользователь работает со своими задачами. Администратор видит
+общую статистику и может работать с задачами любого владельца. При POST
+владельцем всегда становится текущий пользователь. Смена пароля требует
+полей `old_password` и `new_password`. Пароли хранятся как хеши Argon2id.
+
+Чтобы назначить администратора, сначала зарегистрируйте выбранную учётную
+запись и выполните в SQL Editor от имени владельца базы:
+
+```sql
+UPDATE public.users SET role = 'admin' WHERE email = 'admin@example.com';
+```
+
+Для ранее созданных задач назначьте владельца вручную в SQL Editor:
+
+```sql
+UPDATE public.tasks AS task
+SET user_id = account.id
+FROM public.users AS account
+WHERE account.email = 'user@example.com' AND task.id = 1 AND task.user_id IS NULL;
+```
+
+## Срок выполнения
 
 При создании можно указать `deadline_at` в формате `ГГГГ-ММ-ДД`, например:
 

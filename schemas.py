@@ -42,6 +42,7 @@ class TaskUpdate(BaseModel):
 
 class TaskResponse(BaseModel):
     id: int = Field(description="Уникальный идентификатор задачи", examples=[1])
+    user_id: int | None = Field(description="Идентификатор владельца")
     title: str
     description: str | None
     is_important: bool

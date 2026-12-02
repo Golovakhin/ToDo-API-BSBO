@@ -45,10 +45,16 @@ async def get_async_session() -> AsyncIterator[AsyncSession]:
 async def init_db() -> None:
     async with engine.begin() as connection:
         if is_supabase:
-            await connection.execute(text("SELECT deadline_at, is_urgent FROM public.tasks LIMIT 0"))
+            await connection.execute(text("SELECT deadline_at, is_urgent, user_id FROM public.tasks LIMIT 0"))
+            await connection.execute(text("SELECT id, nickname, email, hashed_password, role FROM public.users LIMIT 0"))
         else:
             await connection.run_sync(Base.metadata.create_all)
             await connection.execute(text("ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS deadline_at DATE"))
             await connection.execute(text(
                 "ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS is_urgent BOOLEAN NOT NULL DEFAULT FALSE"
             ))
+            await connection.execute(text(
+                "ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS user_id INTEGER "
+                "CONSTRAINT fk_tasks_user_id REFERENCES public.users(id) ON DELETE CASCADE"
+            ))
+            await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_user_id ON public.tasks(user_id)"))
