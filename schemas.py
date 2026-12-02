@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -15,11 +15,12 @@ class TaskBase(BaseModel):
     title: Title = Field(description="Название задачи")
     description: Description | None = Field(default=None, description="Описание задачи")
     is_important: bool = Field(description="Важность задачи")
-    is_urgent: bool = Field(description="Срочность задачи")
 
 
 class TaskCreate(TaskBase):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
+
+    deadline_at: date = Field(description="Плановая дата выполнения, ГГГГ-ММ-ДД")
 
 
 class TaskUpdate(BaseModel):
@@ -28,10 +29,10 @@ class TaskUpdate(BaseModel):
     title: Title | None = None
     description: Description | None = None
     is_important: bool | None = None
-    is_urgent: bool | None = None
+    deadline_at: date | None = None
     completed: bool | None = None
 
-    @field_validator("title", "is_important", "is_urgent", "completed")
+    @field_validator("title", "is_important", "deadline_at", "completed")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -39,11 +40,23 @@ class TaskUpdate(BaseModel):
         return value
 
 
-class TaskResponse(TaskBase):
-    model_config = ConfigDict(from_attributes=True)
-
+class TaskResponse(BaseModel):
     id: int = Field(description="Уникальный идентификатор задачи", examples=[1])
+    title: str
+    description: str | None
+    is_important: bool
     quadrant: Quadrant = Field(description="Квадрант матрицы Эйзенхауэра", examples=["Q1"])
+    is_urgent: bool = Field(description="Рассчитанная срочность")
     completed: bool = False
-    created_at: datetime
+    created_at: datetime | None
     completed_at: datetime | None = None
+    deadline_at: date | None = None
+    days_until_deadline: int | None = None
+
+
+class DeadlineResponse(BaseModel):
+    title: str
+    description: str | None
+    created_at: datetime | None
+    deadline_at: date
+    days_until_deadline: int

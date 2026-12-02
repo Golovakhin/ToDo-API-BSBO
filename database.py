@@ -1,57 +1,51 @@
-from datetime import datetime, timezone
-from itertools import count
-from typing import Any
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase
+
+load_dotenv(Path(__file__).with_name(".env"))
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("Укажите DATABASE_URL в файле .env.")
+
+url = make_url(DATABASE_URL)
+if url.drivername != "postgresql+asyncpg":
+    raise RuntimeError("Используйте префикс postgresql+asyncpg:// в DATABASE_URL.")
+
+host = url.host or ""
+is_supabase = host.endswith((".supabase.com", ".supabase.co"))
+connect_args = {"timeout": 10, "statement_cache_size": 0}
+if is_supabase:
+    connect_args["ssl"] = "require"
+
+engine = create_async_engine(url, pool_pre_ping=True, connect_args=connect_args)
+async_session_maker = async_sessionmaker(
+    engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
+)
 
 
-QUADRANTS = ("Q1", "Q2", "Q3", "Q4")
-initial_time = datetime.now(timezone.utc)
+class Base(DeclarativeBase):
+    pass
 
-# Общее хранилище задач в памяти процесса.
-tasks_db: list[dict[str, Any]] = [
-    {
-        "id": 1,
-        "title": "Сдать проект по FastAPI",
-        "description": "Завершить разработку API и написать документацию",
-        "is_important": True,
-        "is_urgent": True,
-        "quadrant": "Q1",
-        "completed": False,
-        "created_at": initial_time,
-        "completed_at": None,
-    },
-    {
-        "id": 2,
-        "title": "Изучить SQLAlchemy",
-        "description": "Прочитать документацию и попробовать примеры",
-        "is_important": True,
-        "is_urgent": False,
-        "quadrant": "Q2",
-        "completed": False,
-        "created_at": initial_time,
-        "completed_at": None,
-    },
-    {
-        "id": 3,
-        "title": "Сходить на лекцию",
-        "description": "Лекция по разработке API",
-        "is_important": False,
-        "is_urgent": True,
-        "quadrant": "Q3",
-        "completed": False,
-        "created_at": initial_time,
-        "completed_at": None,
-    },
-    {
-        "id": 4,
-        "title": "Посмотреть сериал",
-        "description": "Новый сезон любимого сериала",
-        "is_important": False,
-        "is_urgent": False,
-        "quadrant": "Q4",
-        "completed": True,
-        "created_at": initial_time,
-        "completed_at": initial_time,
-    },
-]
 
-task_ids = count(max((task["id"] for task in tasks_db), default=0) + 1)
+async def get_async_session() -> AsyncIterator[AsyncSession]:
+    async with async_session_maker() as session:
+        yield session
+
+
+async def init_db() -> None:
+    async with engine.begin() as connection:
+        if is_supabase:
+            await connection.execute(text("SELECT deadline_at FROM public.tasks LIMIT 0"))
+        else:
+            await connection.run_sync(Base.metadata.create_all)
+            await connection.execute(text("ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS deadline_at DATE"))
