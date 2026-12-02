@@ -45,7 +45,10 @@ async def get_async_session() -> AsyncIterator[AsyncSession]:
 async def init_db() -> None:
     async with engine.begin() as connection:
         if is_supabase:
-            await connection.execute(text("SELECT deadline_at FROM public.tasks LIMIT 0"))
+            await connection.execute(text("SELECT deadline_at, is_urgent FROM public.tasks LIMIT 0"))
         else:
             await connection.run_sync(Base.metadata.create_all)
             await connection.execute(text("ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS deadline_at DATE"))
+            await connection.execute(text(
+                "ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS is_urgent BOOLEAN NOT NULL DEFAULT FALSE"
+            ))

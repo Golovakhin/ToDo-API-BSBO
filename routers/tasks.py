@@ -29,8 +29,18 @@ def set_completion(task: Task, completed: bool) -> None:
 
 def task_response(task: Task, today: date) -> TaskResponse:
     days = task.days_until(today)
-    urgent = task.stored_quadrant in ("Q1", "Q3") if days is None else days <= URGENT_DAYS
+    urgent = task.urgency(today)
     quadrant = task.stored_quadrant if days is None else task_quadrant(bool(task.is_important), urgent)
+    if task.completed:
+        message = "Задача выполнена"
+    elif days is None:
+        message = "Дедлайн не указан"
+    elif days < 0:
+        message = "Задача просрочена"
+    elif days == 0:
+        message = "Срок истекает сегодня"
+    else:
+        message = "Срок ещё не истёк"
     return TaskResponse(
         id=task.id,
         title=task.title,
@@ -43,6 +53,7 @@ def task_response(task: Task, today: date) -> TaskResponse:
         completed_at=task.completed_at,
         deadline_at=task.deadline_at,
         days_until_deadline=days,
+        status_message=message,
     )
 
 
@@ -56,10 +67,11 @@ async def get_all_tasks(db: DatabaseSession) -> list[TaskResponse]:
 @router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def create_task(task: TaskCreate, db: DatabaseSession) -> TaskResponse:
     today = current_date()
-    urgent = (task.deadline_at - today).days <= URGENT_DAYS
+    urgent = task.deadline_at is not None and (task.deadline_at - today).days <= URGENT_DAYS
     record = Task(
         **task.model_dump(),
         stored_quadrant=task_quadrant(task.is_important, urgent),
+        stored_urgency=urgent,
         completed=False,
     )
     db.add(record)
@@ -106,6 +118,13 @@ async def search_tasks(
     return tasks
 
 
+@router.get("/today", response_model=list[TaskResponse])
+async def get_tasks_due_today(db: DatabaseSession) -> list[TaskResponse]:
+    today = current_date()
+    query = select(Task).where(Task.deadline_at == today).order_by(Task.id)
+    return [task_response(task, today) for task in await db.scalars(query)]
+
+
 @router.get("/{task_id}", response_model=TaskResponse)
 async def get_task_by_id(task_id: int, db: DatabaseSession) -> TaskResponse:
     return task_response(await find_task(db, task_id), current_date())
@@ -120,8 +139,10 @@ async def update_task(task_id: int, task_update: TaskUpdate, db: DatabaseSession
         set_completion(task, changes.pop("completed"))
     for field, value in changes.items():
         setattr(task, field, value)
-    days = task.days_until(today)
-    urgent = task.stored_quadrant in ("Q1", "Q3") if days is None else days <= URGENT_DAYS
+    urgent = task.urgency(today)
+    if "deadline_at" in changes and task.deadline_at is None:
+        urgent = False
+    task.stored_urgency = urgent
     task.stored_quadrant = task_quadrant(bool(task.is_important), urgent)
     response = task_response(task, today)
     await db.commit()

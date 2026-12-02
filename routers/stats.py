@@ -1,13 +1,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_async_session
 from models import Task
-from models.task import QUADRANTS, current_date
-from schemas import DeadlineResponse
+from models.task import MOSCOW, QUADRANTS, current_date
+from schemas import DeadlineResponse, TimingStatsResponse
 
 router = APIRouter(prefix="/stats", tags=["Статистика"])
 DatabaseSession = Annotated[AsyncSession, Depends(get_async_session)]
@@ -46,3 +46,17 @@ async def get_pending_deadlines(db: DatabaseSession) -> list[DeadlineResponse]:
         )
         for task in await db.scalars(query)
     ]
+
+
+@router.get("/timing", response_model=TimingStatsResponse)
+async def get_timing_stats(db: DatabaseSession) -> dict:
+    completed = Task.completed.is_(True)
+    completed_date = cast(Task.completed_at + MOSCOW.utcoffset(None), Date)
+    today = current_date()
+    query = select(
+        func.count().filter(completed, completed_date <= Task.deadline_at).label("completed_on_time"),
+        func.count().filter(completed, completed_date > Task.deadline_at).label("completed_late"),
+        func.count().filter(~completed, Task.deadline_at >= today).label("on_plan_pending"),
+        func.count().filter(~completed, Task.deadline_at < today).label("overdue_pending"),
+    ).select_from(Task)
+    return dict((await db.execute(query)).mappings().one())

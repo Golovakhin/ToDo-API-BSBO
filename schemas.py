@@ -20,7 +20,7 @@ class TaskBase(BaseModel):
 class TaskCreate(TaskBase):
     model_config = ConfigDict(extra="forbid")
 
-    deadline_at: date = Field(description="Плановая дата выполнения, ГГГГ-ММ-ДД")
+    deadline_at: date | None = Field(default=None, description="Плановая дата выполнения, ГГГГ-ММ-ДД")
 
 
 class TaskUpdate(BaseModel):
@@ -32,7 +32,7 @@ class TaskUpdate(BaseModel):
     deadline_at: date | None = None
     completed: bool | None = None
 
-    @field_validator("title", "is_important", "deadline_at", "completed")
+    @field_validator("title", "is_important", "completed")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -52,6 +52,7 @@ class TaskResponse(BaseModel):
     completed_at: datetime | None = None
     deadline_at: date | None = None
     days_until_deadline: int | None = None
+    status_message: str
 
 
 class DeadlineResponse(BaseModel):
@@ -60,3 +61,10 @@ class DeadlineResponse(BaseModel):
     created_at: datetime | None
     deadline_at: date
     days_until_deadline: int
+
+
+class TimingStatsResponse(BaseModel):
+    completed_on_time: int
+    completed_late: int
+    on_plan_pending: int
+    overdue_pending: int

@@ -29,6 +29,7 @@ class Task(Base):
     title: Mapped[str] = mapped_column(String(256))
     description: Mapped[str | None] = mapped_column(Text)
     is_important: Mapped[bool | None] = mapped_column(Boolean, server_default=false())
+    stored_urgency: Mapped[bool] = mapped_column("is_urgent", Boolean, server_default=false())
     stored_quadrant: Mapped[str] = mapped_column("quadrant", String(2))
     completed: Mapped[bool | None] = mapped_column(Boolean, server_default=false())
     created_at: Mapped[datetime | None] = mapped_column(
@@ -39,6 +40,10 @@ class Task(Base):
 
     def days_until(self, today: date) -> int | None:
         return (self.deadline_at - today).days if self.deadline_at else None
+
+    def urgency(self, today: date) -> bool:
+        days = self.days_until(today)
+        return self.stored_quadrant in ("Q1", "Q3") if days is None else days <= URGENT_DAYS
 
     @classmethod
     def effective_quadrant(cls, today: date) -> ColumnElement[str]:
