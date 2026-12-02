@@ -1,9 +1,12 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, status
+
+from schemas import TaskCreate
 
 router = APIRouter(prefix="/tasks", tags=["Задачи"])
+
 
 # Временное хранилище (позже будет заменено на PostgreSQL)
 tasks_db: list[dict[str, Any]] = [
@@ -30,7 +33,7 @@ tasks_db: list[dict[str, Any]] = [
     {
         "id": 3,
         "title": "Сходить на лекцию",
-        "description": None,
+        "description": "Лекция по разработке API",
         "is_important": False,
         "is_urgent": True,
         "quadrant": "Q3",
@@ -56,6 +59,24 @@ QUADRANTS = ("Q1", "Q2", "Q3", "Q4")
 @router.get("")
 async def get_all_tasks() -> dict:
     return {"count": len(tasks_db), "tasks": tasks_db}
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_task(task: TaskCreate) -> dict:
+    if task.is_important:
+        quadrant = "Q1" if task.is_urgent else "Q2"
+    else:
+        quadrant = "Q3" if task.is_urgent else "Q4"
+
+    record = {
+        "id": max((item["id"] for item in tasks_db), default=0) + 1,
+        **task.model_dump(),
+        "quadrant": quadrant,
+        "completed": False,
+        "created_at": datetime.now(),
+    }
+    tasks_db.append(record)
+    return record
 
 
 @router.get("/quadrant/{quadrant}")
